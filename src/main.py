@@ -25,7 +25,7 @@ grammar = r"""
     string: STRING
     STRING: /'[^']*'/
     
-    NAME: /[A-Z]*/
+    NAME: /[A-Z]+/
     NUMBER: /[+-]?\d+/
     SIGNED_NUMBER: /[+-]?\d+/
     
