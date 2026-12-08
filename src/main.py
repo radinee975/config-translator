@@ -1,72 +1,46 @@
 import sys
 import os
+import re
 import argparse
 from lark import Lark, Transformer
 
-# ============ ГРАММАТИКА ЯЗЫКА (ВАРИАНТ 2) ============
 grammar = r"""
     start: statement+
-    
     statement: "let" NAME "=" value ";"
-    
-    ?value: dict
-          | array
-          | string
-          | math
-          | NUMBER
-    
+    ?value: dict | array | string | math | NUMBER
     dict: "table" "(" "{" pair ("," pair)* "}" ")"
     pair: NAME "=" value
-    
     array: "#(" value* ")"
-    
     math: "$(" NAME SIGNED_NUMBER "+" ")"
-    
     string: STRING
     STRING: /'[^']*'/
-    
-    NAME: /[A-Z]+/
+    NAME: /[a-zA-Zа-яА-Я_][a-zA-Zа-яА-Я0-9_]*/
     NUMBER: /[+-]?\d+/
     SIGNED_NUMBER: /[+-]?\d+/
-    
-    %ignore /[ \t\f\r\n]+/
-    %ignore /\|\|.*/
+    %import common.WS
+    %ignore WS
 """
 
-# ============ ПРЕОБРАЗОВАТЕЛЬ В СЛОВАРЬ ============
 class TreeToDict(Transformer):
     def start(self, items):
         return dict(items)
-
     def statement(self, items):
-        name = str(items[0])
-        value = items[1]
-        return (name, value)
-
+        return (str(items[0]), items[1])
     def dict(self, items):
         return dict(items)
-
     def pair(self, items):
-        key = str(items[0])
-        value = items[1]
-        return (key, value)
-
+        return (str(items[0]), items[1])
     def array(self, items):
         return list(items)
-
     def string(self, items):
         return str(items[0])[1:-1]
-
     def math(self, items):
         return int(items[1])
-
     def NUMBER(self, token):
         return int(token)
-
     def NAME(self, token):
         return str(token)
 
-# ============ ГЕНЕРАТОР TOML ============
 def generate_toml(data):
     lines = []
     for key, value in data.items():
@@ -87,7 +61,6 @@ def generate_toml(data):
             lines.append('')
     return '\n'.join(lines)
 
-# ============ ГЛАВНАЯ ФУНКЦИЯ ============
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", help="Input file")
@@ -100,6 +73,11 @@ def main():
         
     with open(args.file, 'r', encoding='utf-8') as f:
         content = f.read()
+
+    # Очищаем от BOM и невидимых символов
+    content = content.replace('\ufeff', '')
+    content = re.sub(r'\|\|.*', '', content)  # Убираем комментарии
+    content = content.strip()                 # Убираем пробелы по краям
 
     lark_parser = Lark(grammar, parser='lalr', start='start')
 
