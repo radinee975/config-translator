@@ -1,121 +1,74 @@
 import sys
 import os
-import re
 import argparse
+from lark import Lark, Transformer, v_args
 
-def tokenize(text):
-    """Лексический анализатор."""
-    text = re.sub(r'\|\|.*', '', text)
-    pattern = r"(#\(|\$\(|table|let|[+-]?\d+|'[^']*'|[a-zA-Zа-яА-Я_][a-zA-Zа-яА-Я0-9_]*|[=;,()+{}-])"
-    return re.findall(pattern, text)
+# ============ ГРАММАТИКА ЯЗЫКА (ВАРИАНТ 2) ============
+grammar = r"""
+    start: statement+
+    
+    statement: "let" NAME "=" value ";"
+    
+    ?value: dict
+          | array
+          | string
+          | math
+          | NUMBER
+    
+    dict: "table" "(" "{" pair ("," pair)* "}" ")"
+    pair: NAME "=" value
+    
+    array: "#(" value* ")"
+    
+    math: "$(" NAME SIGNED_NUMBER "+" ")"
+    
+    string: STRING
+    STRING: /'[^']*'/
+    
+    NAME: /[A-Z]*/
+    NUMBER: /[+-]?\d+/
+    SIGNED_NUMBER: /[+-]?\d+/
+    
+    %import common.WS
+    %ignore WS
+    %ignore /\\|\\|.*/
+"""
 
-class Parser:
-    """Синтаксический анализатор."""
-    def __init__(self, tokens):
-        self.tokens = tokens
-        self.pos = 0
-        self.vars = {}
+# ============ ПРЕОБРАЗОВАТЕЛЬ В СЛОВАРЬ ============
+class TreeToDict(Transformer):
+    def start(self, items):
+        return dict(items)
 
-    def peek(self):
-        if self.pos < len(self.tokens):
-            return self.tokens[self.pos]
-        return None
+    def statement(self, items):
+        name = str(items[0])
+        value = items[1]
+        return (name, value)
 
-    def consume(self, expected=None):
-        token = self.peek()
-        if expected and token != expected:
-            print(f'Error: expected {expected}, got {token}')
-            sys.exit(1)
-        self.pos += 1
-        return token
+    def dict(self, items):
+        return dict(items)
 
-    def parse(self):
-        result = {}
-        while self.peek() is not None:
-            if self.peek() == 'let':
-                self.consume('let')
-                name = self.consume()
-                self.consume('=')
-                value = self.parse_value()
-                self.consume(';')
-                result[name] = value
-                self.vars[name] = value
-            else:
-                print(f'Error: unexpected token {self.peek()}')
-                sys.exit(1)
-        return result
+    def pair(self, items):
+        key = str(items[0])
+        value = items[1]
+        return (key, value)
 
-    def parse_value(self):
-        token = self.peek()
-        if token == '#(':
-            return self.parse_array()
-        elif token == 'table':
-            return self.parse_table()
-        elif token == '$(':
-            return self.parse_math()
-        elif token.startswith("'") and token.endswith("'"):
-            self.consume()
-            return token[1:-1]
-        elif re.match(r'[+-]?\d+', token):
-            self.consume()
-            return int(token)
-        elif token in self.vars:
-            self.consume()
-            return self.vars[token]
-        else:
-            print(f'Error: unknown value {token}')
-            sys.exit(1)
+    def array(self, items):
+        return list(items)
 
-    def parse_array(self):
-        self.consume('#(')
-        arr = []
-        while self.peek() != ')':
-            arr.append(self.parse_value())
-        self.consume(')')
-        return arr
+    def string(self, items):
+        return str(items[0])[1:-1]
 
-    def parse_table(self):
-        self.consume('table')
-        self.consume('(')
-        self.consume('{')
-        table = {}
-        while self.peek() != '}':
-            key = self.consume()
-            self.consume('=')
-            value = self.parse_value()
-            table[key] = value
-            if self.peek() == ',':
-                self.consume(',')
-        self.consume('}')
-        self.consume(')')
-        return table
+    def math(self, items):
+        return int(items[1])
 
-    def parse_math(self):
-        self.consume('$(')
-        stack = []
-        while self.peek() != ')':
-            token = self.consume()
-            if token in self.vars:
-                stack.append(self.vars[token])
-            elif re.match(r'[+-]?\d+', token):
-                stack.append(int(token))
-            elif token == '+':
-                b = stack.pop()
-                a = stack.pop()
-                stack.append(a + b)
-            elif token == '-':
-                b = stack.pop()
-                a = stack.pop()
-                stack.append(a - b)
-            elif token == '*':
-                b = stack.pop()
-                a = stack.pop()
-                stack.append(a * b)
-        self.consume(')')
-        return stack[0]
+    def NUMBER(self, token):
+        return int(token)
 
+    def NAME(self, token):
+        return str(token)
+
+# ============ ГЕНЕРАТОР TOML ============
 def generate_toml(data):
-    """Генератор TOML."""
     lines = []
     for key, value in data.items():
         if isinstance(value, int):
@@ -135,8 +88,8 @@ def generate_toml(data):
             lines.append('')
     return '\n'.join(lines)
 
+# ============ ГЛАВНАЯ ФУНКЦИЯ ============
 def main():
-    """Точка входа с поддержкой этапов."""
     parser = argparse.ArgumentParser()
     parser.add_argument("file", help="Input file")
     parser.add_argument("--stage", type=int, choices=[1, 2, 3], help="Stage to run")
@@ -149,17 +102,19 @@ def main():
     with open(args.file, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    # Этап 1: Токенизация
-    tokens = tokenize(content)
+    # Инициализируем парсер Lark
+    lark_parser = Lark(grammar, parser='lalr', start='start')
+
+    # Этап 1: Вывод дерева разбора
     if args.stage == 1:
-        print('--- Tokens (Stage 1) ---')
-        for t in tokens:
-            print(t)
+        tree = lark_parser.parse(content)
+        print('--- Parse Tree (Stage 1) ---')
+        print(tree.pretty())
         return
 
-    # Этап 2: Парсинг
-    p = Parser(tokens)
-    data = p.parse()
+    # Этап 2: Вывод словаря Python
+    tree = lark_parser.parse(content)
+    data = TreeToDict().transform(tree)
     if args.stage == 2:
         print('--- Parsed Data (Stage 2) ---')
         print(data)
