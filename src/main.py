@@ -1,9 +1,9 @@
 import sys
 import os
 import argparse
-from lark import Lark, Transformer, v_args
+from lark import Lark, Transformer
 
-# ============ ГРАММАТИКА ЯЗЫКА ============
+# ============ ГРАММАТИКА ЯЗЫКА (ВАРИАНТ 2) ============
 grammar = r"""
     start: statement+
     
@@ -29,10 +29,11 @@ grammar = r"""
     NUMBER: /[+-]?\d+/
     SIGNED_NUMBER: /[+-]?\d+/
     
-    %import common.WS
-    %ignore WS
-    %ignore /\\|\\|.*/
+    %ignore /[ \t\f\r\n]+/
+    %ignore /\|\|.*/
 """
+
+# ============ ПРЕОБРАЗОВАТЕЛЬ В СЛОВАРЬ ============
 class TreeToDict(Transformer):
     def start(self, items):
         return dict(items)
@@ -64,6 +65,8 @@ class TreeToDict(Transformer):
 
     def NAME(self, token):
         return str(token)
+
+# ============ ГЕНЕРАТОР TOML ============
 def generate_toml(data):
     lines = []
     for key, value in data.items():
@@ -84,6 +87,7 @@ def generate_toml(data):
             lines.append('')
     return '\n'.join(lines)
 
+# ============ ГЛАВНАЯ ФУНКЦИЯ ============
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", help="Input file")
@@ -97,17 +101,14 @@ def main():
     with open(args.file, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    # Инициализируем парсер Lark
     lark_parser = Lark(grammar, parser='lalr', start='start')
 
-    # Этап 1: Вывод дерева разбора
     if args.stage == 1:
         tree = lark_parser.parse(content)
         print('--- Parse Tree (Stage 1) ---')
         print(tree.pretty())
         return
 
-    # Этап 2: Вывод словаря Python
     tree = lark_parser.parse(content)
     data = TreeToDict().transform(tree)
     if args.stage == 2:
@@ -115,7 +116,6 @@ def main():
         print(data)
         return
 
-    # Этап 3: Генерация TOML
     print('--- TOML Output (Stage 3) ---')
     print(generate_toml(data))
 
