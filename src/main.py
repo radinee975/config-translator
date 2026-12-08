@@ -3,7 +3,7 @@ import os
 import argparse
 from lark import Lark, Transformer, v_args
 
-# ============ ГРАММАТИКА ЯЗЫКА (ВАРИАНТ 2) ============
+# ============ ГРАММАТИКА ЯЗЫКА ============
 grammar = r"""
     start: statement+
     
@@ -33,8 +33,6 @@ grammar = r"""
     %ignore WS
     %ignore /\\|\\|.*/
 """
-
-# ============ ПРЕОБРАЗОВАТЕЛЬ В СЛОВАРЬ ============
 class TreeToDict(Transformer):
     def start(self, items):
         return dict(items)
@@ -66,8 +64,6 @@ class TreeToDict(Transformer):
 
     def NAME(self, token):
         return str(token)
-
-# ============ ГЕНЕРАТОР TOML ============
 def generate_toml(data):
     lines = []
     for key, value in data.items():
@@ -88,7 +84,6 @@ def generate_toml(data):
             lines.append('')
     return '\n'.join(lines)
 
-# ============ ГЛАВНАЯ ФУНКЦИЯ ============
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", help="Input file")
